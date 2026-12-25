@@ -1,4 +1,7 @@
 """Exercise join with independent processes in an isolated project."""
+import contextlib
+import io
+import runpy
 import select
 import signal
 import subprocess
@@ -6,6 +9,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 
 CLI = Path(__file__).resolve().parents[1] / "scripts" / "parallel.py"
@@ -62,6 +67,28 @@ class JoinTests(unittest.TestCase):
         self.assertEqual(peer.returncode, 0, err)
         self.assertIn("新目标", out)
         self.assertNotIn("旧目标", out)
+
+    def test_timeout_after_fifteen_minutes(self):
+        # Advance a virtual monotonic clock instead of sleeping for 15 minutes.
+        now = 42.0
+
+        def advance(seconds):
+            nonlocal now
+            self.assertGreater(seconds, 0)
+            now += seconds
+            self.assertLessEqual(now, 42 + 900)
+
+        enter = runpy.run_path(str(CLI))["enter_task"]
+        args = SimpleNamespace(cmd="join", task=None, agent="peer", no_wait=False, resume=False)
+        out = io.StringIO()
+        with patch.dict(enter.__globals__, ROOT=self.root / ".parallel"), \
+                patch("time.monotonic", side_effect=lambda: now), \
+                patch("time.sleep", side_effect=advance), contextlib.redirect_stdout(out):
+            enter(args)
+        self.assertEqual(now, 42 + 900)
+        self.assertEqual(out.getvalue().count("等待协作开工"), 1)
+        self.assertIn("自动退出", out.getvalue())
+        self.assertFalse((self.root / ".parallel").exists())
 
     def test_cancel_only_waiter(self):
         peer = self.waiting("peer")

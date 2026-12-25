@@ -22,6 +22,7 @@ KINDS = {
     "finish": "交付", "stop": "停止",
 }
 BATCH, CHARS = 20, 4000
+JOIN_TIMEOUT = 15 * 60
 
 
 def write(path, data):
@@ -275,7 +276,7 @@ def arguments():
             p.add_argument("--new", action="store_true", help="允许与另一目标并行")
         if name == "join":
             p.add_argument("--resume", action="store_true", help="恢复已有任务，不等待新任务")
-            p.add_argument("--no-wait", action="store_true", help="没有活动任务时立即返回，默认等待开工")
+            p.add_argument("--no-wait", action="store_true", help="没有活动任务时立即返回，默认最多等待 15 分钟")
         if name == "read":
             p.add_argument("--peek", action="store_true")
         if name in ("read", "history"):
@@ -295,7 +296,7 @@ def arguments():
 
 
 def enter_task(args):
-    waiting = False
+    deadline = None
     while True:
         # Select and register atomically, but never hold the lock while waiting.
         if args.cmd == "start" or os.path.lexists(ROOT):
@@ -313,10 +314,14 @@ def enter_task(args):
         if args.no_wait or args.resume:
             print("当前没有进行中的协作任务")
             return
-        if not waiting:
-            print(f"{args.agent} 正在等待协作开工（{ROOT.parent}），按 Ctrl+C 取消等待。", flush=True)
-            waiting = True
-        time.sleep(1)
+        if deadline is None:
+            deadline = time.monotonic() + JOIN_TIMEOUT
+            print(f"{args.agent} 正在等待协作开工（{ROOT.parent}），最多等待 15 分钟，按 Ctrl+C 取消。", flush=True)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            print("等待 15 分钟仍未开工，已自动退出。")
+            return
+        time.sleep(min(1, remaining))
 
 
 def main():
