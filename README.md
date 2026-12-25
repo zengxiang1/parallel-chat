@@ -20,11 +20,15 @@ git clone https://github.com/zengxiang1/parallel-chat.git "${CODEX_HOME:-$HOME/.
 $parallel-chat 协作开工 修复导出文件名乱码，补回归测试，只在本地验证
 ```
 
-收到任务编号后，给第二个会话发送
+给第二个会话发送
 
 ```text
 $parallel-chat 协作加入
 ```
+
+两个会话可以任意顺序启动。先发「协作加入」时，会话会保持等待，开工后自动加入。请保持等待会话开启。若有多个活动任务，按任务编号选择。
+
+在终端运行 `join` 时，按 Ctrl+C 可取消等待。只想尝试加入一次时加 `--no-wait`。查看进度用 `list` 或 `summary`，这两个命令会立即返回。
 
 其他工具也可以读取安装目录下的 [SKILL.md](SKILL.md)，按其中的协议加入。每个会话使用独立短名。恢复时沿用原名和任务编号。
 

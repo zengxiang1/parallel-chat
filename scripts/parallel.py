@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -273,7 +274,8 @@ def arguments():
             p.add_argument("goal")
             p.add_argument("--new", action="store_true", help="允许与另一目标并行")
         if name == "join":
-            p.add_argument("--resume", action="store_true", help="补回摘要之后的上下文")
+            p.add_argument("--resume", action="store_true", help="恢复已有任务，不等待新任务")
+            p.add_argument("--no-wait", action="store_true", help="没有活动任务时立即返回，默认等待开工")
         if name == "read":
             p.add_argument("--peek", action="store_true")
         if name in ("read", "history"):
@@ -292,10 +294,37 @@ def arguments():
     return parser.parse_args()
 
 
+def enter_task(args):
+    waiting = False
+    while True:
+        # Select and register atomically, but never hold the lock while waiting.
+        if args.cmd == "start" or os.path.lexists(ROOT):
+            with locked():
+                folder = select_task(args)
+                if folder:
+                    board = Board(folder)
+                    if board.result.exists():
+                        raise ValueError("该任务已归档，仅可使用 summary 或 history")
+                    print(f"项目 {ROOT.parent} · 成员 {args.agent}")
+                    board.read(args.agent, join=True, resume=getattr(args, "resume", False))
+                    return
+        if args.task:
+            raise ValueError("任务编号不存在")
+        if args.no_wait or args.resume:
+            print("当前没有进行中的协作任务")
+            return
+        if not waiting:
+            print(f"{args.agent} 正在等待协作开工（{ROOT.parent}），按 Ctrl+C 取消等待。", flush=True)
+            waiting = True
+        time.sleep(1)
+
+
 def main():
     args = arguments()
-    if args.cmd != "start" and not ROOT.exists():
-        if args.cmd in ("list", "join", "summary") and not getattr(args, "task", None):
+    if args.cmd in ("start", "join"):
+        return enter_task(args)
+    if not ROOT.exists():
+        if args.cmd in ("list", "summary") and not getattr(args, "task", None):
             print("当前没有进行中的协作任务")
             return
         raise ValueError("当前目录没有协作记录，请核对项目目录和任务编号")
@@ -311,7 +340,7 @@ def main():
             return
         folder = select_task(args)
         if not folder:
-            if args.cmd in ("join", "summary"):
+            if args.cmd == "summary":
                 print("当前没有进行中的协作任务")
                 return
             raise ValueError("当前没有进行中的协作任务")
@@ -337,10 +366,6 @@ def main():
             return
         if board.result.exists():
             raise ValueError("该任务已归档，仅可使用 summary 或 history")
-        if args.cmd in ("start", "join"):
-            print(f"项目 {ROOT.parent} · 成员 {args.agent}")
-            board.read(args.agent, join=True, resume=getattr(args, "resume", False))
-            return
         if args.agent not in board.people:
             raise ValueError("请先 join 当前任务")
         if args.cmd == "read":
@@ -354,5 +379,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except KeyboardInterrupt:
+        sys.exit(130)
     except (ValueError, OSError) as exc:
         sys.exit(f"操作未完成，{exc}")
